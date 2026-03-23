@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PaKate 🍅</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; font-family: 'Press Start 2P', 'Courier New', monospace; color: #fff; overflow: hidden; }
+#gameContainer { position: relative; }
+canvas { display: block; border: 3px solid #2121DE; border-radius: 4px; }
+#hud { display: flex; justify-content: space-between; width: 100%; padding: 10px 0; font-size: 14px; color: #FFD700; }
+#title { font-size: 28px; color: #FF6347; text-align: center; margin-bottom: 10px; text-shadow: 2px 2px #8B0000; }
+#subtitle { font-size: 11px; color: #aaa; text-align: center; margin-bottom: 15px; }
+#message { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 20px; color: #FFD700; text-align: center; display: none; text-shadow: 2px 2px #000; z-index: 10; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 10px; }
+#startScreen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20; }
+#startScreen h1 { font-size: 36px; color: #FF6347; margin-bottom: 10px; text-shadow: 3px 3px #8B0000; }
+#startScreen p { font-size: 12px; color: #ccc; margin: 5px 0; }
+#startScreen .start-btn { margin-top: 25px; padding: 12px 30px; font-size: 16px; background: #FF6347; color: #fff; border: none; border-radius: 8px; cursor: pointer; font-family: inherit; }
+#startScreen .start-btn:hover { background: #FF4500; }
+.lives { display: flex; gap: 5px; }
+.life { width: 20px; height: 20px; background: #FFE135; border-radius: 50%; clip-path: polygon(100% 50%, 75% 85%, 25% 100%, 0% 50%, 25% 0%, 75% 15%); }
+</style>
+</head>
+<body>
+
+<div id="gameContainer">
+  <div id="title">🍅 PaKate 🍅</div>
+  <div id="subtitle">Eat tomatoes • Grab Kate's head for SUPERPOWER • Chomp ghosts!</div>
+  <div id="hud">
+    <div>SCORE: <span id="score">0</span></div>
+    <div class="lives" id="lives"></div>
+    <div>LEVEL: <span id="level">1</span></div>
+  </div>
+  <canvas id="game" width="560" height="620"></canvas>
+  <div id="message"></div>
+  <div id="startScreen">
+    <h1>🍅 PaKate 🍅</h1>
+    <p>Eat all the tomatoes!</p>
+    <p>Grab Kate's head = SUPERPOWER 💪</p>
+    <p>Then eat the ghosts!</p>
+    <p style="margin-top:15px; color:#888;">Arrow keys / WASD / Swipe to move</p>
+    <button class="start-btn" id="startBtn">START GAME</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const CELL = 28;
+const COLS = 20;
+const ROWS = 22;
+canvas.width = COLS * CELL;
+canvas.height = ROWS * CELL;
+
+// Load Kate's head image
+const kateImg = new Image();
+kateImg.src = 'kate.jpg';
+
+// Map: 0=empty, 1=wall, 2=tomato, 3=kate-powerup, 4=ghost-house
+const MAP_TEMPLATE = [
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,1],
+  [1,2,1,1,2,1,1,1,2,1,1,2,1,1,1,2,1,1,2,1],
+  [1,3,1,1,2,1,1,1,2,1,1,2,1,1,1,2,1,1,3,1],
+  [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+  [1,2,1,1,2,1,2,1,1,1,1,1,1,2,1,2,1,1,2,1],
+  [1,2,2,2,2,1,2,2,2,1,1,2,2,2,1,2,2,2,2,1],
+  [1,1,1,1,2,1,1,1,0,1,1,0,1,1,1,2,1,1,1,1],
+  [0,0,0,1,2,1,0,0,0,0,0,0,0,0,1,2,1,0,0,0],
+  [1,1,1,1,2,1,0,1,1,4,4,1,1,0,1,2,1,1,1,1],
+  [0,0,0,0,2,0,0,1,4,4,4,4,1,0,0,2,0,0,0,0],
+  [1,1,1,1,2,1,0,1,1,1,1,1,1,0,1,2,1,1,1,1],
+  [0,0,0,1,2,1,0,0,0,0,0,0,0,0,1,2,1,0,0,0],
+  [1,1,1,1,2,1,0,1,1,1,1,1,1,0,1,2,1,1,1,1],
+  [1,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,1],
+  [1,2,1,1,2,1,1,1,2,1,1,2,1,1,1,2,1,1,2,1],
+  [1,3,2,1,2,2,2,2,2,2,2,2,2,2,2,2,1,2,3,1],
+  [1,1,2,1,2,1,2,1,1,1,1,1,1,2,1,2,1,2,1,1],
+  [1,2,2,2,2,1,2,2,2,1,1,2,2,2,1,2,2,2,2,1],
+  [1,2,1,1,1,1,1,1,2,1,1,2,1,1,1,1,1,1,2,1],
+  [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+];
+
+let map, score, lives, level, gameState, pakate, ghosts, powerTimer, animFrame;
+let tomatoCount, tomatoTotal;
+
+const GHOST_COLORS = ['#FF0000', '#FFB8FF', '#00FFFF', '#FFB852'];
+const GHOST_NAMES = ['Blinky', 'Pinky', 'Inky', 'Clyde'];
+
+function resetMap() {
+  map = MAP_TEMPLATE.map(r => [...r]);
+  tomatoCount = 0;
+  tomatoTotal = 0;
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (map[r][c] === 2 || map[r][c] === 3) tomatoTotal++;
+}
+
+function initGame() {
+  score = 0;
+  lives = 3;
+  level = 1;
+  resetMap();
+  spawnEntities();
+  gameState = 'playing';
+  powerTimer = 0;
+  updateHUD();
+}
+
+function spawnEntities() {
+  pakate = { x: 9, y: 16, dir: 0, nextDir: 0, mouthOpen: 0, mouthDir: 1, powered: false };
+  ghosts = GHOST_COLORS.map((color, i) => ({
+    x: 9 + (i - 1.5),
+    y: 10,
+    color,
+    dir: Math.floor(Math.random() * 4),
+    scared: false,
+    eaten: false,
+    speed: 0.06 + level * 0.005,
+    homeTimer: i * 80,
+    returning: false,
+  }));
+}
+
+function updateHUD() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('level').textContent = level;
+  const livesEl = document.getElementById('lives');
+  livesEl.innerHTML = '';
+  for (let i = 0; i < lives; i++) {
+    const d = document.createElement('div');
+    d.className = 'life';
+    livesEl.appendChild(d);
+  }
+}
+
+function isWall(x, y) {
+  const col = Math.round(x);
+  const row = Math.round(y);
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return false; // tunnel
+  const cell = map[row]?.[col];
+  return cell === 1;
+}
+
+const dirs = [[1,0],[0,1],[-1,0],[0,-1]]; // right, down, left, up
+
+function movePakate() {
+  const [ndx, ndy] = dirs[pakate.nextDir];
+  const nx = pakate.x + ndx * 0.1;
+  const ny = pakate.y + ndy * 0.1;
+  if (!isWall(Math.round(nx), Math.round(ny))) {
+    pakate.dir = pakate.nextDir;
+  }
+  
+  const [dx, dy] = dirs[pakate.dir];
+  const px = pakate.x + dx * 0.1;
+  const py = pakate.y + dy * 0.1;
+  
+  if (!isWall(Math.round(px), Math.round(py))) {
+    pakate.x = px;
+    pakate.y = py;
+  }
+  
+  // Tunnel wrap
+  if (pakate.x < -1) pakate.x = COLS;
+  if (pakate.x > COLS) pakate.x = -1;
+  
+  // Snap to grid when close
+  const snapThreshold = 0.05;
+  if (Math.abs(pakate.x - Math.round(pakate.x)) < snapThreshold) pakate.x = Math.round(pakate.x);
+  if (Math.abs(pakate.y - Math.round(pakate.y)) < snapThreshold) pakate.y = Math.round(pakate.y);
+  
+  // Eat tomato / power-up
+  const col = Math.round(pakate.x);
+  const row = Math.round(pakate.y);
+  if (col >= 0 && col < COLS && row >= 0 && row < ROWS) {
+    if (map[row][col] === 2) {
+      map[row][col] = 0;
+      score += 10;
+      tomatoCount++;
+    } else if (map[row][col] === 3) {
+      map[row][col] = 0;
+      score += 50;
+      tomatoCount++;
+      pakate.powered = true;
+      powerTimer = 400;
+      ghosts.forEach(g => { if (!g.eaten) g.scared = true; });
+    }
+  }
+  
+  // Mouth animation
+  pakate.mouthOpen += pakate.mouthDir * 0.08;
+  if (pakate.mouthOpen > 0.4) pakate.mouthDir = -1;
+  if (pakate.mouthOpen < 0) pakate.mouthDir = 1;
+  
+  // Level complete
+  if (tomatoCount >= tomatoTotal) {
+    level++;
+    resetMap();
+    spawnEntities();
+    showMessage('LEVEL ' + level + '!', 1500);
+  }
+}
+
+function moveGhosts() {
+  ghosts.forEach(g => {
+    if (g.homeTimer > 0) { g.homeTimer--; return; }
+    
+    const speed = g.scared ? 0.04 : g.returning ? 0.15 : g.speed;
+    
+    // Simple AI: occasionally change direction toward pakate
+    if (Math.random() < 0.03) {
+      if (!g.scared && !g.returning) {
+        // Chase pakate
+        const dx = pakate.x - g.x;
+        const dy = pakate.y - g.y;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          g.dir = dx > 0 ? 0 : 2;
+        } else {
+          g.dir = dy > 0 ? 1 : 3;
+        }
+      } else if (g.scared) {
+        // Run away
+        const dx = pakate.x - g.x;
+        const dy = pakate.y - g.y;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          g.dir = dx > 0 ? 2 : 0;
+        } else {
+          g.dir = dy > 0 ? 3 : 1;
+        }
+      } else if (g.returning) {
+        // Go home
+        const dx = 9 - g.x;
+        const dy = 10 - g.y;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          g.dir = dx > 0 ? 0 : 2;
+        } else {
+          g.dir = dy > 0 ? 1 : 3;
+        }
+      }
+    }
+    
+    const [dx, dy] = dirs[g.dir];
+    const nx = g.x + dx * speed;
+    const ny = g.y + dy * speed;
+    
+    if (!isWall(Math.round(nx), Math.round(ny)) || g.returning) {
+      g.x = nx;
+      g.y = ny;
+    } else {
+      // Pick new random valid direction
+      const options = [0,1,2,3].filter(d => {
+        const [tx, ty] = dirs[d];
+        return !isWall(Math.round(g.x + tx * 0.3), Math.round(g.y + ty * 0.3));
+      });
+      if (options.length) g.dir = options[Math.floor(Math.random() * options.length)];
+    }
+    
+    // Tunnel wrap
+    if (g.x < -1) g.x = COLS;
+    if (g.x > COLS) g.x = -1;
+    
+    // Return home check
+    if (g.returning && Math.abs(g.x - 9) < 0.5 && Math.abs(g.y - 10) < 0.5) {
+      g.returning = false;
+      g.eaten = false;
+      g.scared = false;
+      g.x = 9;
+      g.y = 10;
+    }
+  });
+}
+
+function checkCollisions() {
+  ghosts.forEach(g => {
+    if (g.homeTimer > 0 || g.returning) return;
+    const dist = Math.hypot(pakate.x - g.x, pakate.y - g.y);
+    if (dist < 0.7) {
+      if (g.scared) {
+        // Eat ghost!
+        g.eaten = true;
+        g.scared = false;
+        g.returning = true;
+        score += 200;
+        updateHUD();
+      } else if (!g.eaten) {
+        // Die
+        lives--;
+        updateHUD();
+        if (lives <= 0) {
+          gameState = 'gameover';
+          showMessage('GAME OVER<br>Score: ' + score + '<br><br>Click to restart', 0);
+        } else {
+          pakate.x = 9; pakate.y = 16;
+          pakate.dir = 0; pakate.nextDir = 0;
+          showMessage('READY!', 1000);
+        }
+      }
+    }
+  });
+}
+
+function drawMap() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = map[r][c];
+      const x = c * CELL;
+      const y = r * CELL;
+      
+      if (cell === 1) {
+        ctx.fillStyle = '#2121DE';
+        ctx.fillRect(x + 1, y + 1, CELL - 2, CELL - 2);
+        ctx.strokeStyle = '#4242FF';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+      } else if (cell === 2) {
+        // Tomato
+        ctx.fillStyle = '#FF3333';
+        ctx.beginPath();
+        ctx.arc(x + CELL/2, y + CELL/2 + 1, 5, 0, Math.PI * 2);
+        ctx.fill();
+        // Stem
+        ctx.fillStyle = '#228B22';
+        ctx.fillRect(x + CELL/2 - 1, y + CELL/2 - 5, 2, 4);
+        // Leaf
+        ctx.beginPath();
+        ctx.ellipse(x + CELL/2 + 3, y + CELL/2 - 4, 3, 1.5, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (cell === 3) {
+        // Kate's head power-up — draw circular image
+        if (kateImg.complete) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x + CELL/2, y + CELL/2, 11, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(kateImg, x + CELL/2 - 11, y + CELL/2 - 11, 22, 22);
+          ctx.restore();
+          // Glow effect
+          ctx.strokeStyle = `hsl(${Date.now() / 10 % 360}, 100%, 70%)`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(x + CELL/2, y + CELL/2, 12, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // Fallback
+          ctx.fillStyle = '#FFB6C1';
+          ctx.beginPath();
+          ctx.arc(x + CELL/2, y + CELL/2, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#000';
+          ctx.font = '8px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('K', x + CELL/2, y + CELL/2 + 3);
+        }
+      }
+    }
+  }
+}
+
+function drawPakate() {
+  const x = pakate.x * CELL + CELL/2;
+  const y = pakate.y * CELL + CELL/2;
+  const r = CELL/2 - 2;
+  
+  const angles = [0, Math.PI/2, Math.PI, -Math.PI/2]; // right, down, left, up
+  const angle = angles[pakate.dir];
+  const mouth = pakate.mouthOpen;
+  
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  
+  // Body
+  ctx.fillStyle = pakate.powered ? `hsl(${Date.now()/5 % 360}, 100%, 60%)` : '#FFE135';
+  ctx.beginPath();
+  ctx.arc(0, 0, r, mouth, Math.PI * 2 - mouth);
+  ctx.lineTo(0, 0);
+  ctx.closePath();
+  ctx.fill();
+  
+  // Eye
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(3, -6, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  
+  if (pakate.powered) {
+    // Power glow
+    ctx.strokeStyle = `hsla(${Date.now()/5 % 360}, 100%, 80%, 0.5)`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  
+  ctx.restore();
+}
+
+function drawGhosts() {
+  ghosts.forEach(g => {
+    if (g.homeTimer > 0 && !g.returning) return;
+    
+    const x = g.x * CELL + CELL/2;
+    const y = g.y * CELL + CELL/2;
+    const r = CELL/2 - 2;
+    
+    if (g.returning) {
+      // Just eyes going home
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x - 4, y - 2, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 4, y - 2, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#00f';
+      ctx.beginPath(); ctx.arc(x - 4, y - 2, 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 4, y - 2, 1.5, 0, Math.PI * 2); ctx.fill();
+      return;
+    }
+    
+    // Ghost body
+    ctx.fillStyle = g.scared ? (powerTimer < 100 && Math.floor(Date.now()/150) % 2 ? '#fff' : '#2121DE') : g.color;
+    ctx.beginPath();
+    ctx.arc(x, y - 2, r, Math.PI, 0, false);
+    ctx.lineTo(x + r, y + r);
+    // Wavy bottom
+    for (let i = 0; i < 4; i++) {
+      const wx = x + r - (i + 0.5) * (r * 2 / 4);
+      const wy = y + r - (i % 2 ? 4 : 0);
+      ctx.lineTo(wx, wy);
+    }
+    ctx.lineTo(x - r, y + r);
+    ctx.closePath();
+    ctx.fill();
+    
+    // Eyes
+    if (g.scared) {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x - 4, y - 3, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 4, y - 3, 2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(x - 4, y - 3, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 4, y - 3, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#00f';
+      const edx = dirs[g.dir][0] * 1.5;
+      const edy = dirs[g.dir][1] * 1.5;
+      ctx.beginPath(); ctx.arc(x - 4 + edx, y - 3 + edy, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 4 + edx, y - 3 + edy, 2, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+}
+
+let messageTimer = 0;
+function showMessage(text, duration) {
+  const el = document.getElementById('message');
+  el.innerHTML = text;
+  el.style.display = 'block';
+  if (duration > 0) {
+    messageTimer = setTimeout(() => { el.style.display = 'none'; }, duration);
+  }
+}
+
+function gameLoop() {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+  if (gameState === 'playing') {
+    movePakate();
+    moveGhosts();
+    checkCollisions();
+    
+    if (powerTimer > 0) {
+      powerTimer--;
+      if (powerTimer === 0) {
+        pakate.powered = false;
+        ghosts.forEach(g => { g.scared = false; });
+      }
+    }
+    
+    updateHUD();
+  }
+  
+  drawMap();
+  drawPakate();
+  drawGhosts();
+  
+  animFrame = requestAnimationFrame(gameLoop);
+}
+
+// Controls
+document.addEventListener('keydown', e => {
+  if (gameState !== 'playing') return;
+  switch(e.key) {
+    case 'ArrowRight': case 'd': case 'D': pakate.nextDir = 0; break;
+    case 'ArrowDown': case 's': case 'S': pakate.nextDir = 1; break;
+    case 'ArrowLeft': case 'a': case 'A': pakate.nextDir = 2; break;
+    case 'ArrowUp': case 'w': case 'W': pakate.nextDir = 3; break;
+  }
+  e.preventDefault();
+});
+
+// Touch/swipe controls
+let touchStartX, touchStartY;
+canvas.addEventListener('touchstart', e => {
+  touchStartX = e.touches[0].clientX;
+  touchStartY = e.touches[0].clientY;
+  e.preventDefault();
+});
+canvas.addEventListener('touchend', e => {
+  if (!touchStartX) return;
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  const dy = e.changedTouches[0].clientY - touchStartY;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    pakate.nextDir = dx > 0 ? 0 : 2;
+  } else {
+    pakate.nextDir = dy > 0 ? 1 : 3;
+  }
+  e.preventDefault();
+});
+
+// Click to restart after game over
+canvas.addEventListener('click', () => {
+  if (gameState === 'gameover') {
+    document.getElementById('message').style.display = 'none';
+    initGame();
+  }
+});
+
+// Start button
+document.getElementById('startBtn').addEventListener('click', () => {
+  document.getElementById('startScreen').style.display = 'none';
+  initGame();
+  gameLoop();
+});
+</script>
+</body>
+</html>
